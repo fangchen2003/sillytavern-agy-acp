@@ -17,7 +17,7 @@ import {
   normalizeProxyUrl,
 } from './acp.js';
 import { createBridgeServer } from './bridge.js';
-import { SessionPool } from './sessions.js';
+import { SessionPool, isSessionMode, loadSessionMode } from './sessions.js';
 import { createPluginUpdater } from './updater.js';
 
 const VERSION = '1.1.14';
@@ -61,6 +61,7 @@ function savePersistedConfig(cfg) {
       includeThoughts: cfg.includeThoughts,
       inlineErrors: cfg.inlineErrors,
       autoRebuildOnRewind: cfg.autoRebuildOnRewind,
+      sessionMode: cfg.sessionMode,
       keepCacheOnReroll: cfg.keepCacheOnReroll,
       autoRebuildOnEdit: cfg.autoRebuildOnEdit,
       injectWorldbookDelta: cfg.injectWorldbookDelta,
@@ -74,6 +75,7 @@ function savePersistedConfig(cfg) {
 
 const savedCfg = loadPersistedConfig();
 let runtimeConfig = {
+  sessionMode: loadSessionMode(savedCfg.sessionMode),
   turnTimeoutSeconds:
     typeof savedCfg.turnTimeoutSeconds === 'number' && Number.isFinite(savedCfg.turnTimeoutSeconds)
       ? Math.max(30, Math.min(900, Math.round(savedCfg.turnTimeoutSeconds)))
@@ -161,12 +163,13 @@ const pluginUpdater = createPluginUpdater({
   currentVersion: VERSION,
   edition: 'standard',
   getProxyUrl: () => runtimeConfig.proxyUrl,
-  isBusy: () => sessionPool.getStats().sessions.some((s) => s.busy),
+  isBusy: () => sessionPool.isBusy(),
   log,
 });
 
 function applyConfigPatch(body = {}) {
   const prevProxy = runtimeConfig.proxyUrl;
+  if (isSessionMode(body.sessionMode)) runtimeConfig.sessionMode = body.sessionMode;
   if (typeof body.turnTimeoutSeconds === 'number' && Number.isFinite(body.turnTimeoutSeconds)) {
     runtimeConfig.turnTimeoutSeconds = Math.max(30, Math.min(900, Math.round(body.turnTimeoutSeconds)));
   }
@@ -223,6 +226,7 @@ const bridge = createBridgeServer({
     return snap.models;
   },
   getRuntimeOptions: () => ({
+    sessionMode: runtimeConfig.sessionMode,
     inlineErrors: runtimeConfig.inlineErrors,
     heartbeatMs: HEARTBEAT_MS,
   }),
