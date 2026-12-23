@@ -14,6 +14,8 @@
 
 给自己的脚本、聊天客户端或自动化工具接入 AGY：见 **[网关启动、API Key 与 OpenAI SDK 示例](GATEWAY.md)**。在已登录 `agy` 的机器上使用 Node.js 22.13+，执行 `node gateway/keys.js create desktop` 签发应用 Key，运行 `node gateway/server.js`。Base URL 为 `http://127.0.0.1:8771/v1`，默认无状态。只支持文本 Chat Completions，不是完整 OpenAI API。
 
+**[Web 管理后台](GATEWAY.md#web-管理后台)**：在同一目录执行 `node gateway/admin-token.js` 签发独立管理令牌，打开 `http://127.0.0.1:8771/admin/` 管理应用、用量和运行参数。
+
 新入口不加载酒馆配置或控制面板。它不为原版 8770 端口增加鉴权，两种入口的队列也不互通。同一账号请选择一个进程运行，限本人使用。
 
 ## 本分支：三种会话模式（原酒馆插件和 8770 独立控制台）

@@ -1,4 +1,5 @@
 import { once } from 'node:events';
+import { createAdmin } from './admin.js';
 import { createGatewayServer } from './http.js';
 import { createRuntime } from './runtime.js';
 import { openStore, resolveDataDir } from './store.js';
@@ -26,7 +27,10 @@ const options = {
 };
 const store = openStore(dataDir);
 const runtime = createRuntime({ ...options, store });
+const saved = store.loadSettings();
+if (saved) await runtime.configure(saved);
 const server = createGatewayServer({
+  admin: createAdmin({ store, runtime, dataDir }),
   authenticate: token => store.authenticate(token),
   usage: appId => store.usage(appId),
   models: runtime.models,

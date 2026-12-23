@@ -9,6 +9,7 @@ standalone.pid
 .update-staging-*
 .update-backup-*
 .agy-gateway/
+admin.sha256*
 *.sqlite*
 *.db*
 .env

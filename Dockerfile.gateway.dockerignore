@@ -5,3 +5,8 @@
 !gateway/
 gateway/*
 !gateway/*.js
+!gateway/web/
+gateway/web/*
+!gateway/web/index.html
+!gateway/web/admin.css
+!gateway/web/admin.js

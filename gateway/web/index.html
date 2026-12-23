@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f131a" />
+  <meta name="color-scheme" content="dark" />
+  <title>AGY 个人网关管理台</title>
+  <link rel="stylesheet" href="admin.css" />
+  <script src="admin.js" defer></script>
+</head>
+<body>
+  <main id="login-view" class="login-screen" aria-labelledby="login-heading">
+    <section class="login-card">
+      <div class="login-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="3" />
+            <path d="M8 9h8" />
+            <path d="M8 13h5" />
+            <circle cx="16.5" cy="14.5" r="1.5" fill="currentColor" stroke="none" />
+          </svg>
+        </div>
+        <div>
+          <h1 id="login-heading" class="login-title">AGY 个人网关管理台</h1>
+          <p class="login-subtitle">单人本地文本网关 · 运行监控与密钥管理</p>
+        </div>
+      </div>
+
+      <form id="login-form" class="login-form" novalidate>
+        <div class="form-field">
+          <label for="login-token" class="field-label">管理令牌</label>
+          <input
+            id="login-token"
+            name="adminToken"
+            type="password"
+            class="text-input mono"
+            placeholder="请输入管理令牌"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            required
+          />
+        </div>
+
+        <div id="login-error" class="alert alert-danger" role="alert" hidden></div>
+
+        <button id="btn-login-submit" type="submit" class="btn btn-primary btn-block">
+          验证并进入管理台
+        </button>
+      </form>
+
+      <div class="login-hint">
+        <div class="login-hint-head">
+          <span class="muted">在网关工作目录生成管理令牌</span>
+          <button id="btn-copy-cmd" type="button" class="btn btn-ghost btn-xs">复制命令</button>
+        </div>
+        <code id="admin-token-cmd" class="cmd-code mono">node gateway/admin-token.js</code>
+        <p class="muted hint-note">令牌仅保存在当前页面内存中，不写入链接、本地存储或 Cookie；刷新或退出后立即清除。</p>
+      </div>
+    </section>
+  </main>
+
+  <div id="app-shell" class="app-shell" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-left">
+          <div class="brand-inline">
+            <span class="brand-mark brand-mark-sm" aria-hidden="true">
+              <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="16" rx="3" />
+                <path d="M8 9h8" />
+                <path d="M8 13h5" />
+                <circle cx="16.5" cy="14.5" r="1.5" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+            <span class="brand-name">AGY 个人网关</span>
+          </div>
+          <span id="conn-pill" class="status-pill status-ok" role="status">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="conn-pill-text">已连接</span>
+          </span>
+        </div>
+
+        <div class="topbar-right">
+          <span id="last-sync-time" class="sync-meta mono">等待同步</span>
+          <button id="btn-refresh-state" type="button" class="btn btn-secondary btn-sm">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
+            <span>刷新</span>
+          </button>
+          <button id="btn-logout" type="button" class="btn btn-ghost btn-sm">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" y1="12" x2="9" y2="12" />
+            </svg>
+            <span>退出</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div class="shell-body">
+      <nav class="nav-rail" aria-label="主导航">
+        <button type="button" class="nav-item is-active" data-nav="overview" aria-current="page">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          </svg>
+          <span class="nav-label">运行概览</span><span class="compact-label">概览</span>
+        </button>
+
+        <button type="button" class="nav-item" data-nav="apps">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78z" />
+            <path d="M15.5 7.5l3 3" />
+            <path d="M11.39 11.61L19 4" />
+          </svg>
+          <span class="nav-label">应用与密钥</span><span class="compact-label">密钥</span>
+          <span id="nav-badge-apps" class="nav-badge mono">0</span>
+        </button>
+
+        <button type="button" class="nav-item" data-nav="runtime">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+          </svg>
+          <span class="nav-label">会话与队列</span><span class="compact-label">会话</span>
+          <span id="nav-badge-runtime" class="nav-badge mono">0</span>
+        </button>
+
+        <button type="button" class="nav-item" data-nav="logs">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="8" y1="6" x2="21" y2="6" />
+            <line x1="8" y1="12" x2="21" y2="12" />
+            <line x1="8" y1="18" x2="21" y2="18" />
+            <line x1="3" y1="6" x2="3.01" y2="6" />
+            <line x1="3" y1="12" x2="3.01" y2="12" />
+            <line x1="3" y1="18" x2="3.01" y2="18" />
+          </svg>
+          <span class="nav-label">请求记录</span><span class="compact-label">记录</span>
+          <span id="nav-badge-logs" class="nav-badge mono">0</span>
+        </button>
+
+        <button type="button" class="nav-item" data-nav="settings">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+          <span class="nav-label">运行设置</span><span class="compact-label">设置</span>
+        </button>
+      </nav>
+
+      <main class="workspace">
+        <div id="poll-error-banner" class="alert alert-warn banner-row" role="alert" hidden>
+          <span id="poll-error-text"></span>
+          <button id="btn-retry-poll" type="button" class="btn btn-secondary btn-xs">立即重试</button>
+        </div>
+
+        <!-- 视图 1：运行概览 -->
+        <section id="view-overview" class="view-section" data-view="overview" aria-label="运行概览">
+          <div class="kpi-grid">
+            <article class="kpi-card">
+              <div class="kpi-label">当前执行</div>
+              <div id="kpi-active-value" class="kpi-value">空闲</div>
+              <div id="kpi-active-sub" class="kpi-sub muted">暂无进行中的生成任务</div>
+            </article>
+
+            <article class="kpi-card">
+              <div class="kpi-label">等待队列</div>
+              <div id="kpi-queue-value" class="kpi-value mono">0 / 0</div>
+              <div id="kpi-queue-sub" class="kpi-sub muted">队列空置</div>
+            </article>
+
+            <article class="kpi-card">
+              <div class="kpi-label">剧情缓存会话</div>
+              <div id="kpi-sessions-value" class="kpi-value mono">0 / 0</div>
+              <div id="kpi-sessions-sub" class="kpi-sub muted">空闲回收配置读取中</div>
+            </article>
+
+            <article class="kpi-card">
+              <div class="kpi-label">累计总 Token</div>
+              <div id="kpi-tokens-value" class="kpi-value mono">0</div>
+              <div id="kpi-tokens-sub" class="kpi-sub muted mono">0 次请求 · 缓存 0 / 0</div>
+            </article>
+          </div>
+
+          <div class="split-grid">
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">实时执行与队列</h2>
+                  <p class="card-sub">每 5 秒在页面可见时自动同步</p>
+                </div>
+                <button type="button" class="btn btn-ghost btn-xs" data-jump="runtime">管理会话</button>
+              </div>
+              <div id="overview-runtime-box" class="stack-sm"></div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">应用 Token 用量排行</h2>
+                  <p class="card-sub">按累计总 Token 降序，含缓存读取 / 输入占比</p>
+                </div>
+                <button type="button" class="btn btn-ghost btn-xs" data-jump="apps">全部应用</button>
+              </div>
+              <div id="overview-ranking-box" class="stack-sm"></div>
+            </section>
+          </div>
+
+          <div class="split-grid">
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">官方共享额度</h2>
+                  <p id="quota-meta" class="card-sub">正在读取额度...</p>
+                </div>
+                <button id="btn-refresh-quota" type="button" class="btn btn-secondary btn-xs">刷新额度</button>
+              </div>
+              <div id="quota-content" class="stack-md"></div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">可用模型目录</h2>
+                  <p id="models-meta" class="card-sub">正在读取模型列表...</p>
+                </div>
+                <button id="btn-refresh-models" type="button" class="btn btn-secondary btn-xs">刷新模型</button>
+              </div>
+              <div id="models-content" class="models-grid"></div>
+            </section>
+          </div>
+        </section>
+
+        <!-- 视图 2：应用与密钥 -->
+        <section id="view-apps" class="view-section" data-view="apps" aria-label="应用与密钥" hidden>
+          <section class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">签发新应用密钥</h2>
+                <p class="card-sub">每个本地应用独立签发 Key；密钥仅在创建时展示一次</p>
+              </div>
+            </div>
+            <form id="create-key-form" class="inline-form" novalidate>
+              <div class="form-field grow">
+                <label for="new-key-label" class="field-label">应用标签</label>
+                <input
+                  id="new-key-label"
+                  name="label"
+                  type="text"
+                  class="text-input mono"
+                  maxlength="48"
+                  placeholder="例如：desktop-client 或 notes_app.1"
+                  autocomplete="off"
+                  spellcheck="false"
+                  required
+                />
+                <div class="field-help">首字符须为 ASCII 字母或数字，后续允许字母、数字、空格、点（.）、下划线（_）和连字符（-），最长 48 字符。</div>
+              </div>
+              <div class="inline-form-actions">
+                <button id="btn-create-key" type="submit" class="btn btn-primary">签发密钥</button>
+              </div>
+            </form>
+            <div id="create-key-error" class="alert alert-danger" role="alert" hidden></div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">应用用量排行与密钥列表</h2>
+                <p id="apps-summary" class="card-sub">按累计总 Token 降序排列，已撤销应用保留历史统计</p>
+              </div>
+            </div>
+            <div id="apps-action-error" class="alert alert-danger" role="alert" hidden></div>
+            <div id="apps-list" class="apps-list"></div>
+          </section>
+        </section>
+
+        <!-- 视图 3：会话与队列 -->
+        <section id="view-runtime" class="view-section" data-view="runtime" aria-label="会话与队列" hidden>
+          <div class="split-grid">
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">正在执行的任务</h2>
+                  <p class="card-sub">网关单并发执行，防止同一账号并发冲突</p>
+                </div>
+              </div>
+              <div id="runtime-active-box"></div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">等待队列</h2>
+                  <p id="runtime-queue-meta" class="card-sub">排队按先进先出顺序执行</p>
+                </div>
+              </div>
+              <div id="runtime-queue-box" class="stack-sm"></div>
+            </section>
+          </div>
+
+          <section class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">剧情缓存会话（空闲驻留）</h2>
+                <p id="runtime-sessions-meta" class="card-sub">仅空闲缓存会话可手动关闭；不会强制中断当前执行中的生成</p>
+              </div>
+            </div>
+            <div id="runtime-sessions-box" class="stack-sm"></div>
+          </section>
+        </section>
+
+        <!-- 视图 4：请求记录 -->
+        <section id="view-logs" class="view-section" data-view="logs" aria-label="请求记录" hidden>
+          <section class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">最近 50 条请求元数据</h2>
+                <p id="logs-count" class="card-sub">仅记录时间、状态、模型、模式、耗时与 Token，不含对话正文</p>
+              </div>
+              <button id="btn-clear-log-filters" type="button" class="btn btn-ghost btn-xs">重置筛选</button>
+            </div>
+
+            <div class="filter-bar">
+              <div class="filter-item">
+                <label for="log-filter-status" class="field-label">状态</label>
+                <select id="log-filter-status" class="select-input">
+                  <option value="">全部状态</option>
+                  <option value="ok">成功 (ok)</option>
+                  <option value="error">失败 (error)</option>
+                  <option value="cancelled">已取消 (cancelled)</option>
+                  <option value="timeout">超时 (timeout)</option>
+                </select>
+              </div>
+
+              <div class="filter-item">
+                <label for="log-filter-model" class="field-label">模型</label>
+                <select id="log-filter-model" class="select-input">
+                  <option value="">全部模型</option>
+                </select>
+              </div>
+
+              <div class="filter-item">
+                <label for="log-filter-app" class="field-label">应用</label>
+                <select id="log-filter-app" class="select-input">
+                  <option value="">全部应用</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">时间</th>
+                    <th scope="col">应用</th>
+                    <th scope="col">模型</th>
+                    <th scope="col">模式</th>
+                    <th scope="col">状态</th>
+                    <th scope="col" class="num">耗时</th>
+                    <th scope="col" class="num">总 Token</th>
+                    <th scope="col" class="num">输入 / 输出</th>
+                    <th scope="col" class="num">缓存读取 / 输入</th>
+                  </tr>
+                </thead>
+                <tbody id="logs-tbody"></tbody>
+              </table>
+            </div>
+            <div id="logs-empty" class="empty-state" hidden>暂无符合条件的请求记录</div>
+          </section>
+        </section>
+
+        <!-- 视图 5：运行设置 -->
+        <section id="view-settings" class="view-section" data-view="settings" aria-label="运行设置" hidden>
+          <section class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">运行期参数设置</h2>
+                <p class="card-sub">保存后由网关立即应用；所有参数均为整数</p>
+              </div>
+              <span id="settings-dirty-badge" class="badge badge-warn" hidden>未保存修改</span>
+            </div>
+
+            <div id="settings-sync-notice" class="alert alert-info" role="status" hidden></div>
+
+            <form id="settings-form" class="settings-form" novalidate>
+              <div class="settings-grid">
+                <div class="form-field">
+                  <label for="setting-maxQueue" class="field-label">最大排队数（maxQueue）</label>
+                  <input id="setting-maxQueue" name="maxQueue" type="number" step="1" min="0" max="64" class="text-input mono" required />
+                  <div class="field-help">范围 0–64；设为 0 表示禁止排队，超额直接返回 429。</div>
+                </div>
+
+                <div class="form-field">
+                  <label for="setting-maxSessions" class="field-label">最大剧情缓存会话数（maxSessions）</label>
+                  <input id="setting-maxSessions" name="maxSessions" type="number" step="1" min="1" max="16" class="text-input mono" required />
+                  <div class="field-help">范围 1–16；所有应用共享的剧情模式子进程缓存上限。</div>
+                </div>
+
+                <div class="form-field">
+                  <label for="setting-idleMinutes" class="field-label">空闲会话回收（idleMinutes，分钟）</label>
+                  <input id="setting-idleMinutes" name="idleMinutes" type="number" step="1" min="1" max="1440" class="text-input mono" required />
+                  <div class="field-help">范围 1–1440 分钟；超时未使用的缓存会话自动关闭。</div>
+                </div>
+
+                <div class="form-field">
+                  <label for="setting-timeoutSeconds" class="field-label">单次生成超时（timeoutSeconds，秒）</label>
+                  <input id="setting-timeoutSeconds" name="timeoutSeconds" type="number" step="1" min="5" max="1800" class="text-input mono" required />
+                  <div class="field-help">范围 5–1800 秒；单次上游生成最长允许耗时。</div>
+                </div>
+
+                <div class="form-field">
+                  <label for="setting-waitSeconds" class="field-label">队列最长等待（waitSeconds，秒）</label>
+                  <input id="setting-waitSeconds" name="waitSeconds" type="number" step="1" min="1" max="1800" class="text-input mono" required />
+                  <div class="field-help">范围 1–1800 秒；任务在排队中的最长等待时长。</div>
+                </div>
+              </div>
+
+              <div id="settings-error" class="alert alert-danger" role="alert" hidden></div>
+
+              <div class="form-actions">
+                <button id="btn-reset-settings" type="button" class="btn btn-secondary">还原当前值</button>
+                <button id="btn-save-settings" type="submit" class="btn btn-primary">保存全部设置</button>
+              </div>
+            </form>
+          </section>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- 一次性应用密钥展示弹窗 -->
+  <dialog id="secret-dialog" class="modal" aria-labelledby="secret-dialog-title">
+    <div class="modal-head">
+      <h2 id="secret-dialog-title" class="modal-title">新应用密钥已签发</h2>
+      <button id="btn-secret-x" type="button" class="btn btn-ghost btn-xs" aria-label="关闭弹窗">关闭</button>
+    </div>
+    <div class="modal-body stack-md">
+      <div class="alert alert-warn">
+        该密钥仅显示一次，关闭弹窗后将立即从内存和界面销毁，无法再次找回。如遗失请重新签发并永久撤销旧密钥。
+      </div>
+      <div class="kv-grid">
+        <div class="kv-row">
+          <span class="muted">应用标签</span>
+          <strong id="secret-app-label" class="mono"></strong>
+        </div>
+        <div class="kv-row">
+          <span class="muted">应用 ID（仅用于管理）</span>
+          <code id="secret-app-id" class="mono"></code>
+        </div>
+      </div>
+      <div class="secret-box">
+        <div class="secret-box-label">API 密钥（Token）</div>
+        <code id="secret-token-value" class="secret-token mono"></code>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button id="btn-copy-secret" type="button" class="btn btn-primary">复制密钥</button>
+      <button id="btn-close-secret" type="button" class="btn btn-secondary">我已保存，关闭</button>
+    </div>
+  </dialog>
+
+  <!-- 危险操作确认弹窗 -->
+  <dialog id="confirm-dialog" class="modal" aria-labelledby="confirm-title">
+    <div class="modal-head">
+      <h2 id="confirm-title" class="modal-title">确认操作</h2>
+      <button id="btn-confirm-x" type="button" class="btn btn-ghost btn-xs" aria-label="取消并关闭">关闭</button>
+    </div>
+    <div class="modal-body stack-sm">
+      <p id="confirm-message" class="confirm-msg"></p>
+      <div id="confirm-detail" class="confirm-detail mono" hidden></div>
+      <div id="confirm-error" class="alert alert-danger" role="alert" hidden></div>
+    </div>
+    <div class="modal-foot">
+      <button id="btn-confirm-cancel" type="button" class="btn btn-secondary">取消</button>
+      <button id="btn-confirm-ok" type="button" class="btn btn-danger">确认</button>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
