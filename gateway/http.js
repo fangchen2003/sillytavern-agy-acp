@@ -184,6 +184,8 @@ function sendCallbackError(req, res, err, extraHeaders = {}) {
   });
 }
 
+export { extractBearerToken, sendJson, readJsonBody };
+
 function extractBearerToken(req) {
   const rawHeaders = req.rawHeaders || [];
   let found = null;
@@ -460,6 +462,7 @@ function endSse(res) {
 
 export function createGatewayServer({
   authenticate,
+  admin,
   models,
   generate,
   usage,
@@ -503,6 +506,10 @@ export function createGatewayServer({
     } catch {
       sendError(req, res, 400, 'Malformed request URL', { closeUnread: true });
       return;
+    }
+
+    if (admin && (pathname === '/admin' || pathname.startsWith('/admin/'))) {
+      return admin(req, res, pathname);
     }
 
     // Minimal public health endpoint

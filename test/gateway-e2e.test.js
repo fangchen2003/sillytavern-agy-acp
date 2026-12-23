@@ -58,6 +58,22 @@ test('key CLI, listener, routing, ACP, SQLite persistence and live revocation', 
     headers: {Authorization:'Bearer '+key.token,'Content-Type':'application/json'},body:JSON.stringify(payload)});
   assert.equal((await fetch(url+'/v1/models')).status,401);
   assert.equal((await get('/v1/models',a)).status,200);
+  const adminToken = execFileSync(process.execPath,['gateway/admin-token.js'],
+    {cwd,env,stdio:['ignore','pipe','pipe'],encoding:'utf8'}).trim();
+  const admin = (action,body) => fetch(`${url}/admin/api/${action}`, {
+    method:body ? 'POST' : 'GET',
+    headers:{Authorization:'Bearer '+adminToken,Origin:url,'Content-Type':'application/json'},
+    body:JSON.stringify(body),
+  });
+  const state = async () => (await admin('state')).json();
+  for (const asset of ['', 'admin.js', 'admin.css']) {
+    const response = await fetch(url+'/admin/'+asset);
+    assert.equal(response.status,200,asset);
+    assert.ok((await response.text()).length > 100);
+  }
+  const settings = {maxQueue:3,maxSessions:2,idleMinutes:10,timeoutSeconds:80,waitSeconds:10};
+  assert.equal((await admin('settings',settings)).status,200);
+  assert.deepEqual((await state()).runtime.settings,settings);
   const chat = '/v1/chat/completions';
   const first = {model:'example-3',messages:[{role:'user',content:'start'}],agy_session_id:'same'};
   const data = await (await get('/story'+chat,a,first)).json();
@@ -68,10 +84,24 @@ test('key CLI, listener, routing, ACP, SQLite persistence and live revocation', 
   const stream = await get(chat,a,{...second,stream:true,stream_options:{include_usage:true}});
   assert.equal(stream.headers.get('x-agy-session-mode'),'stateless');
   assert.match(await stream.text(),/turn 1.*total_tokens.*\[DONE\]/s);
+  const screen = await state();
+  assert.equal(screen.runtime.sessions.length,2);
+  assert.equal(screen.recent.length,4);
+  assert.doesNotMatch(JSON.stringify(screen),/turn 1|same|Bearer/);
+  const entry = screen.runtime.sessions.find(item => item.appId === a.appId);
+  assert.equal(entry.turns,2);
+  assert.equal((await admin('sessions/close',{id:entry.id})).status,200);
+  assert.equal((await state()).runtime.sessions.length,1);
+  assert.equal((await admin('keys/disable',{appId:b.appId})).status,200);
+  assert.equal((await state()).runtime.sessions.length,0);
+  assert.equal((await get('/v1/models',b)).status,401);
+  assert.equal((await admin('keys/enable',{appId:b.appId})).status,200);
+  assert.equal((await get('/v1/models',b)).status,200);
   keys('revoke',b.appId);
   assert.equal((await get(chat,b,first)).status,401);
   await stop();
   url = await start();
+  assert.deepEqual((await state()).runtime.settings,settings);
   const report = await (await get('/v1/usage',a)).json();
   assert.equal(report.requests,3);
   assert.equal(report.totalTokens,36);

@@ -2,6 +2,7 @@ FROM node:22-bookworm@sha256:9e8b1147e80ab337b0f2f41bfac690fea276ca07260da613109
 WORKDIR /opt/gateway
 COPY package.json acp.js sessions.js ./
 COPY gateway/*.js ./gateway/
+COPY gateway/web/ ./gateway/web/
 RUN mkdir -p /data /home/node/.gemini && chown node:node /data /home/node/.gemini && chmod 700 /data /home/node/.gemini
 USER node
 ENV HOME=/home/node AGY_GATEWAY_DATA=/data/gateway AGY_ACP_BIN=/usr/local/bin/agy
