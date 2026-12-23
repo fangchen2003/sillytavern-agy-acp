@@ -1,0 +1,37 @@
+# Linux: share the host network namespace, but the HTTP server only binds 127.0.0.1.
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.gateway
+    network_mode: host
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 40s
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      AGY_GATEWAY_PORT: ${AGY_GATEWAY_PORT:-8771}
+      AGY_GATEWAY_QUEUE: ${AGY_GATEWAY_QUEUE:-8}
+      AGY_GATEWAY_SESSIONS: ${AGY_GATEWAY_SESSIONS:-4}
+      AGY_GATEWAY_IDLE_MINUTES: ${AGY_GATEWAY_IDLE_MINUTES:-30}
+      AGY_GATEWAY_TIMEOUT_SECONDS: ${AGY_GATEWAY_TIMEOUT_SECONDS:-300}
+      AGY_GATEWAY_WAIT_SECONDS: ${AGY_GATEWAY_WAIT_SECONDS:-120}
+      AGY_ACP_PROXY: ${AGY_ACP_PROXY:-}
+    volumes:
+      - type: bind
+        source: ${AGY_HOST_BIN:?Provide the absolute path of the Linux agy executable}
+        target: /usr/local/bin/agy
+        read_only: true
+        bind:
+          create_host_path: false
+      - agy-home:/home/node/.gemini
+      - gateway-data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+process.env.AGY_GATEWAY_PORT+'/health').then(r=>{if(!r.ok)process.exit(1)})"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  agy-home:
+  gateway-data:
