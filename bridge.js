@@ -1,6 +1,7 @@
 // OpenAI 兼容 HTTP 桥：监听 127.0.0.1:8770，提供 SSE 10 秒心跳、单字符串输出封装 tool_calls 自动打包与楼层内报错展示
 import crypto from 'node:crypto';
 import http from 'node:http';
+import { isSessionMode } from './sessions.js';
 import { createDashboardHandler } from './dashboard.js';
 
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
@@ -445,7 +446,9 @@ export function createBridgeServer({
       }
 
       if (method === 'POST' && isChatCompletionsRoute(pathname)) {
-        await handleChatCompletions(req, res, { sessionPool, getRuntimeOptions, log });
+        const prefix = pathname.split('/')[1];
+        const routeMode = isSessionMode(prefix) ? prefix : undefined;
+        await handleChatCompletions(req, res, { sessionPool, getRuntimeOptions, log, routeMode });
         return;
       }
 
@@ -499,7 +502,7 @@ export function createBridgeServer({
   };
 }
 
-async function handleChatCompletions(req, res, { sessionPool, getRuntimeOptions, log }) {
+async function handleChatCompletions(req, res, { sessionPool, getRuntimeOptions, log, routeMode }) {
   let body;
   try {
     body = await readJsonBody(req);
@@ -523,7 +526,22 @@ async function handleChatCompletions(req, res, { sessionPool, getRuntimeOptions,
   const toolWrapper = detectOutputToolWrapper(body);
   const toolCallId = toolWrapper ? `call_${crypto.randomBytes(10).toString('hex')}` : null;
   const runtimeOptions = getRuntimeOptions();
-  const inlineErrors = runtimeOptions?.inlineErrors !== false;
+  // Resolve before opening SSE. Never silently downgrade a marked plugin request to story.
+  const requested = body.agy_session_mode;
+  if (requested !== undefined && (!isSessionMode(requested) || (routeMode && routeMode !== requested))) {
+    sendOpenAiError(res, 400, 'agy_session_mode must be story, stateless or background and match the route');
+    return;
+  }
+  const sessionMode = routeMode ?? requested ?? runtimeOptions?.sessionMode ?? 'story';
+  res.setHeader('X-AGY-Session-Mode', sessionMode);
+  const inlineErrors = sessionMode !== 'background' && runtimeOptions?.inlineErrors !== false;
+  // Structured consumers must not save diagnostics or incomplete output as data.
+  function checkBackgroundResult(result) {
+    if (sessionMode !== 'background') return;
+    if (result.timedOut) throw new Error('Background generation timed out');
+    if (result.aborted || result.stopReason === 'cancelled') throw new Error('Background generation cancelled');
+    if (!result.text?.trim()) throw new Error('Empty background response');
+  }
   const heartbeatMs = Math.max(5000, Number(runtimeOptions?.heartbeatMs || 10_000));
 
   if (Array.isArray(body?.tools) && body.tools.length > 0 && !toolWrapper) {
@@ -688,6 +706,7 @@ async function handleChatCompletions(req, res, { sessionPool, getRuntimeOptions,
 
     try {
       const result = await sessionPool.runChatTurn({
+        sessionMode,
         messages,
         model,
         signal: abortController.signal,
@@ -700,6 +719,7 @@ async function handleChatCompletions(req, res, { sessionPool, getRuntimeOptions,
         return;
       }
 
+      checkBackgroundResult(result);
       if (inlineErrors) {
         if (emittedTextChars === 0) {
           const notice = buildEmptyReplyNotice(result);
@@ -798,6 +818,7 @@ async function handleChatCompletions(req, res, { sessionPool, getRuntimeOptions,
   // 非流式响应
   try {
     const result = await sessionPool.runChatTurn({
+      sessionMode,
       messages,
       model,
       signal: abortController.signal,
@@ -807,6 +828,7 @@ async function handleChatCompletions(req, res, { sessionPool, getRuntimeOptions,
       return;
     }
 
+    checkBackgroundResult(result);
     let finalText = result.text;
     if (inlineErrors) {
       if (!finalText.trim()) {

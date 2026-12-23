@@ -2,6 +2,8 @@
 // 专为安卓手机本地桥接（Tavo / OMate / ChatterUI / Termux）与 Docker 独立模式设计，支持浏览器「添加到主屏幕」作为本地 App 使用。
 // 安全边界：严禁下发任何跨域 Access-Control-Allow-Origin 头，且所有 /dashboard/api/* 接口强制校验 X-AGY-Dashboard 自定义头与同源 Origin，彻底免疫恶意网页跨域探测与 CSRF。
 
+import { isSessionMode } from './sessions.js';
+
 const LOCAL_ORIGIN_RE = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
 function sendJson(res, statusCode, data) {
@@ -189,7 +191,7 @@ function buildDashboardHtml(version, host, port) {
     .chip:active { background: #2d3c56; }
     .field { margin-bottom: 10px; }
     .field label { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
-    .field input[type="text"], .field input[type="number"] {
+    .field select, .field input[type="text"], .field input[type="number"] {
       width: 100%;
       margin-top: 5px;
       padding: 9px 10px;
@@ -322,6 +324,17 @@ function buildDashboardHtml(version, host, port) {
 
     <div class="card">
       <div class="section-title"><span>运行期设置（立即生效并自动保存）</span></div>
+      <div class="field">
+        <label for="cfg-session-mode">默认会话模式（/v1）</label>
+        <select id="cfg-session-mode">
+          <option value="story">长期剧情 · 复用会话，增量发送</option>
+          <option value="stateless">独立生成 · 每轮新建，完整发送</option>
+          <option value="background">后台插件 · 每次任务单独生成</option>
+        </select>
+        <div class="muted">主聊天保持长期剧情，填表、总结或地图插件单独填以下地址即可隔离：</div>
+        <code>http://${host}:${port}/background/v1</code>
+        <button class="btn" data-copy="http://${host}:${port}/background/v1">复制后台地址</button>
+      </div>
       <div class="field">
         <label><input type="checkbox" id="cfg-rewind" checked /> 删楼 / 撤回改词自动重建干净会话（防串戏）</label>
       </div>
@@ -484,6 +497,7 @@ function buildDashboardHtml(version, host, port) {
 
         if (!formLoadedOnce) {
           formLoadedOnce = true;
+          document.getElementById('cfg-session-mode').value = cfg.sessionMode || 'story';
           document.getElementById('cfg-rewind').checked = cfg.autoRebuildOnRewind !== false;
           document.getElementById('cfg-reroll-cache').checked = Boolean(cfg.keepCacheOnReroll);
           document.getElementById('cfg-wb-delta').checked = cfg.injectWorldbookDelta !== false;
@@ -718,6 +732,7 @@ function buildDashboardHtml(version, host, port) {
     });
     document.getElementById('btn-save-cfg').addEventListener('click', async () => {
       const payload = {
+        sessionMode: document.getElementById('cfg-session-mode').value,
         autoRebuildOnRewind: document.getElementById('cfg-rewind').checked,
         keepCacheOnReroll: document.getElementById('cfg-reroll-cache').checked,
         injectWorldbookDelta: document.getElementById('cfg-wb-delta').checked,
@@ -888,6 +903,10 @@ export function createDashboardHandler({
 
     if (method === 'POST' && pathname === '/dashboard/api/config') {
       const body = await readJsonBody(req);
+      if (body?.sessionMode !== undefined && !isSessionMode(body.sessionMode)) {
+        sendJson(res, 400, { ok: false, error: 'Invalid sessionMode' });
+        return true;
+      }
       const updated = updateConfig(body || {});
       sendJson(res, 200, { ok: true, config: updated });
       return true;

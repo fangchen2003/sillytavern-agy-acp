@@ -13,7 +13,7 @@ import {
   normalizeProxyUrl,
 } from './acp.js';
 import { createBridgeServer } from './bridge.js';
-import { SessionPool } from './sessions.js';
+import { SessionPool, isSessionMode, loadSessionMode } from './sessions.js';
 import { createPluginUpdater } from './updater.js';
 
 const PLUGIN_VERSION = '1.1.14';
@@ -63,6 +63,7 @@ function savePersistedConfig(cfg) {
       includeThoughts: cfg.includeThoughts,
       inlineErrors: cfg.inlineErrors,
       autoRebuildOnRewind: cfg.autoRebuildOnRewind,
+      sessionMode: cfg.sessionMode,
       keepCacheOnReroll: cfg.keepCacheOnReroll,
       autoRebuildOnEdit: cfg.autoRebuildOnEdit,
       injectWorldbookDelta: cfg.injectWorldbookDelta,
@@ -81,6 +82,7 @@ let bridge = null;
 let modelRegistry = null;
 let pluginUpdater = null;
 let runtimeConfig = {
+  sessionMode: loadSessionMode(savedCfg.sessionMode),
   turnTimeoutSeconds:
     typeof savedCfg.turnTimeoutSeconds === 'number' && Number.isFinite(savedCfg.turnTimeoutSeconds)
       ? Math.max(30, Math.min(900, Math.round(savedCfg.turnTimeoutSeconds)))
@@ -172,7 +174,7 @@ export async function init(router) {
     currentVersion: PLUGIN_VERSION,
     edition: 'standard',
     getProxyUrl: () => runtimeConfig.proxyUrl,
-    isBusy: () => Boolean(sessionPool && sessionPool.getStats().sessions.some((s) => s.busy)),
+    isBusy: () => Boolean(sessionPool && sessionPool.isBusy()),
     log,
   });
 
@@ -269,6 +271,7 @@ export async function init(router) {
 
   function applyRuntimeConfigPatch(body = {}) {
     const prevProxy = runtimeConfig.proxyUrl;
+    if (isSessionMode(body.sessionMode)) runtimeConfig.sessionMode = body.sessionMode;
 
     if (typeof body.turnTimeoutSeconds === 'number' && Number.isFinite(body.turnTimeoutSeconds)) {
       runtimeConfig.turnTimeoutSeconds = Math.max(30, Math.min(900, Math.round(body.turnTimeoutSeconds)));
@@ -323,6 +326,9 @@ export async function init(router) {
       if (!sessionPool) {
         return res.status(503).json({ ok: false, error: 'Session pool is not active' });
       }
+      if (req.body?.sessionMode !== undefined && !isSessionMode(req.body.sessionMode)) {
+        return res.status(400).json({ ok: false, error: 'Invalid sessionMode' });
+      }
       const updated = applyRuntimeConfigPatch(req.body || {});
       return res.json({ ok: true, config: updated });
     } catch (err) {
@@ -376,6 +382,7 @@ export async function init(router) {
       return snap.models;
     },
     getRuntimeOptions: () => ({
+      sessionMode: runtimeConfig.sessionMode,
       inlineErrors: runtimeConfig.inlineErrors,
       heartbeatMs: HEARTBEAT_MS,
     }),

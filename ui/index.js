@@ -406,6 +406,10 @@
 
     const srvCfg = lastStatus?.config;
     if (srvCfg) {
+      const mode = document.getElementById('agy-acp-session-mode');
+      if (mode) mode.value = srvCfg.sessionMode || 'story';
+      const background = document.getElementById('agy-acp-background-url');
+      if (background) background.textContent = (lastStatus.bridgeUrl || DEFAULT_BRIDGE_URL).replace(/\/v1\/?$/, '/background/v1');
       const timeoutInput = document.getElementById('agy-acp-timeout-sec');
       const proxyInput = document.getElementById('agy-acp-proxy-url');
       const thoughtsChk = document.getElementById('agy-acp-include-thoughts');
@@ -847,6 +851,14 @@
               <input id="agy-acp-auto-refresh" type="checkbox" ${uiSettings.autoRefreshAfterGen ? 'checked' : ''} />
               <span>每次对话结束后自动同步状态与额度（60 秒防抖）</span>
             </label>
+            <label for="agy-acp-session-mode">默认会话模式（/v1）</label>
+            <select class="text_pole" id="agy-acp-session-mode">
+              <option value="story">长期剧情 · 复用会话，增量发送</option>
+              <option value="stateless">独立生成 · 每轮新建，完整发送</option>
+              <option value="background">后台插件 · 每次任务单独生成</option>
+            </select>
+            <small>主聊天保持长期剧情，填表、总结或地图插件单独填以下地址即可隔离：</small>
+            <code id="agy-acp-background-url" style="display:block;overflow-wrap:anywhere;user-select:all;"></code>
             <label class="checkbox_label" for="agy-acp-wb-delta">
               <input id="agy-acp-wb-delta" type="checkbox" checked />
               <span>增量补充新触发的绿灯世界书段落（自动过滤时间微变与超大块）</span>
@@ -981,6 +993,10 @@
       const cfg = getUiSettings();
       cfg.autoRefreshAfterGen = Boolean(e.target.checked);
       saveUiSettings();
+    });
+
+    document.getElementById('agy-acp-session-mode')?.addEventListener('change', (e) => {
+      pushServerConfig({ sessionMode: e.target.value });
     });
 
     document.getElementById('agy-acp-wb-delta')?.addEventListener('change', (e) => {

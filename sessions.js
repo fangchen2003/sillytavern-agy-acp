@@ -982,6 +982,31 @@ export function foldMessages(messages, hasLiveSession) {
   return { systemPrompt: analyzed.systemPrompt, userText: analyzed.userText };
 }
 
+export function isSessionMode(mode) {
+  return mode === 'story' || mode === 'stateless' || mode === 'background';
+}
+
+export function loadSessionMode(savedMode) {
+  const mode = savedMode === undefined ? (process.env.AGY_ACP_SESSION_MODE || 'story') : savedMode;
+  if (!isSessionMode(mode)) throw new Error('Invalid sessionMode: expected story, stateless or background');
+  return mode;
+}
+
+// Render the current request, not a reconstruction from cached floors. Preserve
+// interleaved system/developer messages, trailing instructions and tool history.
+function fullPrompt(messages) {
+  if (messages.length === 1 && messages[0]?.role === 'user' && !messages[0].name && !messages[0].tool_calls) {
+    return extractTextContent(messages[0].content);
+  }
+  return messages.map((message) => {
+    const { role, name, content, tool_calls, tool_call_id } = message || {};
+    const label = [role || 'user', name, tool_call_id].filter(Boolean).join(' ');
+    const text = extractTextContent(content);
+    const calls = tool_calls?.length ? `\n${JSON.stringify(tool_calls)}` : '';
+    return `[${label}]\n${text}${calls}`;
+  }).join('\n\n');
+}
+
 export class SessionPool {
   /**
    * @param {object} options
@@ -1028,6 +1053,7 @@ export class SessionPool {
     /** @type {Promise<unknown>} */
     this.globalQueue = Promise.resolve();
     this.disposed = false;
+    this.isolatedTurn = null;
 
     this.latestTier = null;
     /** @type {Array<{ts: string, code: string, message: string}>} */
@@ -1171,11 +1197,93 @@ export class SessionPool {
     });
   }
 
-  runChatTurn({ messages, model, onStart, onChunk, signal }) {
+  #createClient(cwd, laneKey) {
+    return new AcpClient({
+      agyPath: this.agyPath,
+      cwd,
+      chatKey: laneKey,
+      includeThoughts: this.includeThoughts,
+      useSandbox: this.useSandbox,
+      proxyUrl: this.proxyUrl,
+      log: this.log,
+    });
+  }
+
+  #syncMetadata(client) {
+    if (client.tier) {
+      this.latestTier = client.tier;
+    }
+    if (this.onModelsDiscovered && Array.isArray(client.availableModels) && client.availableModels.length > 0) {
+      try {
+        this.onModelsDiscovered(client.availableModels);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  // Called under the same account lock as story turns. Never resolve a story
+  // key or register a temporary client in the reusable session/lineage maps.
+  async #runIsolated({ sessionMode, messages, model, onStart, onChunk, signal }) {
+    const chatKey = `${sessionMode}-${crypto.randomUUID()}`;
+    const info = { chatKey, laneKey: chatKey, sessionMode, reused: false, rebuilt: false };
+    const cancelled = () => ({
+      ...info, text: '', aborted: true, timedOut: false,
+      stopReason: 'cancelled', finishReason: 'stop', usage: null, permissionDeniedCount: 0,
+    });
+    if (signal?.aborted || this.disposed) return cancelled();
+    const client = this.#createClient(path.join(this.workspacesRoot, chatKey), chatKey);
+    let closing;
+    const close = () => (closing ??= client.close());
+    this.isolatedTurn = { sessionMode, close };
+    // During handshake there is no session/prompt to cancel yet.
+    signal?.addEventListener('abort', close, { once: true });
+    try {
+      await client.start();
+      if (closing) return cancelled();
+      await client.newSession();
+      if (closing) return cancelled();
+      this.#syncMetadata(client);
+      if (model) await client.setModel(model);
+      if (closing) return cancelled();
+      info.sessionId = client.sessionId;
+      onStart?.(info);
+      if (closing) return cancelled();
+      signal?.removeEventListener('abort', close);
+      const result = await client.prompt(fullPrompt(messages), {
+        onChunk,
+        timeoutMs: this.turnTimeoutMs,
+        includeThoughts: sessionMode !== 'background' && this.includeThoughts,
+        signal,
+      });
+      this.#recordUsage(model || client.currentModel || 'default', result.usage, info);
+      this.log('INFO', 'isolated_turn_completed', { ...info, model, stopReason: result.stopReason });
+      return { ...info, ...result };
+    } catch (err) {
+      if (signal?.aborted || this.disposed) return cancelled();
+      this.recordError(model, err?.message);
+      throw err;
+    } finally {
+      signal?.removeEventListener('abort', close);
+      try {
+        await close();
+      } finally {
+        this.isolatedTurn = null;
+      }
+    }
+  }
+
+  runChatTurn({ messages, model, onStart, onChunk, signal, sessionMode = 'story' }) {
     if (this.disposed) {
       return Promise.reject(new Error('SessionPool has been shut down'));
     }
 
+    if (!isSessionMode(sessionMode)) return Promise.reject(new Error('Invalid session mode'));
+    if (sessionMode !== 'story') {
+      return this.#runWithGlobalLock(() =>
+        this.#runIsolated({ sessionMode, messages, model, onStart, onChunk, signal }),
+      );
+    }
     const rawChatKey = computeChatKey(messages);
     const analyzed = analyzeMessages(messages);
     const queueChatKey = this.#resolveChatKey(rawChatKey, analyzed, true);
@@ -1241,6 +1349,10 @@ export class SessionPool {
     }
   }
 
+  isBusy() {
+    return Boolean(this.isolatedTurn) || [...this.sessions.values()].some((entry) => entry.busy);
+  }
+
   getStats() {
     const items = [];
     for (const [laneKey, entry] of this.sessions) {
@@ -1261,6 +1373,7 @@ export class SessionPool {
     }
     return {
       activeSessions: items.length,
+      isolatedMode: this.isolatedTurn?.sessionMode ?? null,
       queuedChats: this.chatQueues.size,
       idleTimeoutMinutes: Math.round(this.idleTimeoutMs / 60_000),
       turnTimeoutSeconds: Math.round(this.turnTimeoutMs / 1000),
@@ -1289,8 +1402,10 @@ export class SessionPool {
     this.sessions.clear();
     this.chatLineageCores.clear();
 
-    await Promise.allSettled(entries.map((entry) => entry.client.close()));
-    this.log('INFO', 'session_pool_closed', { closedCount: entries.length });
+    const closures = entries.map((entry) => entry.client.close());
+    if (this.isolatedTurn) closures.push(this.isolatedTurn.close());
+    await Promise.allSettled(closures);
+    this.log('INFO', 'session_pool_closed', { closedCount: closures.length });
   }
 
   #runWithGlobalLock(fn) {
@@ -1299,7 +1414,7 @@ export class SessionPool {
     return next;
   }
 
-  #recordUsage(model, usage, { reused, rebuilt }) {
+  #recordUsage(model, usage, { reused, rebuilt, sessionMode = 'story' }) {
     if (!usage || typeof usage !== 'object') return;
     const input = Number(usage.inputTokens || 0);
     const output = Number(usage.outputTokens || 0);
@@ -1317,7 +1432,7 @@ export class SessionPool {
     this.totals.totalTokens += total;
 
     const promptTotal = input + cached;
-    this.lastTurnMetrics = {
+    const metrics = {
       ts: new Date().toISOString(),
       model: model || 'default',
       reused,
@@ -1328,6 +1443,8 @@ export class SessionPool {
       thoughtTokens: thought,
       cacheHitPercent: promptTotal > 0 ? Math.round((cached / promptTotal) * 1000) / 10 : 0,
     };
+
+    if (sessionMode !== 'background') this.lastTurnMetrics = metrics;
 
     if (thought >= 5000 || output >= 10000) {
       this.addWarning(
@@ -1711,7 +1828,7 @@ export class SessionPool {
 
   async #executeTurn(rawChatKey, analyzed, model, { onStart, onChunk, signal }) {
     const chatKey = this.#resolveChatKey(rawChatKey, analyzed, false);
-    if (signal?.aborted) {
+    if (this.disposed || signal?.aborted) {
       return {
         chatKey,
         text: '',
@@ -1827,15 +1944,7 @@ export class SessionPool {
       }
 
       const cwd = path.join(this.workspacesRoot, chatKey, safePathSegment(modelFamily));
-      const client = new AcpClient({
-        agyPath: this.agyPath,
-        cwd,
-        chatKey: laneKey,
-        includeThoughts: this.includeThoughts,
-        useSandbox: this.useSandbox,
-        proxyUrl: this.proxyUrl,
-        log: this.log,
-      });
+      const client = this.#createClient(cwd, laneKey);
 
       const knownParagraphHashes = buildInitialKnownParagraphHashes(analyzed.systemSegments);
 
@@ -1918,16 +2027,7 @@ export class SessionPool {
         throw err;
       }
 
-      if (client.tier) {
-        this.latestTier = client.tier;
-      }
-      if (this.onModelsDiscovered && Array.isArray(client.availableModels) && client.availableModels.length > 0) {
-        try {
-          this.onModelsDiscovered(client.availableModels);
-        } catch {
-          // ignore
-        }
-      }
+      this.#syncMetadata(client);
 
       this.sessions.set(laneKey, createdEntry);
       entry = createdEntry;
