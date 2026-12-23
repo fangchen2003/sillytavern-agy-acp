@@ -5,6 +5,11 @@
   "type": "module",
   "main": "index.js",
   "private": true,
+  "scripts": {
+    "gateway": "node gateway/server.js",
+    "keys": "node gateway/keys.js",
+    "test": "node --test"
+  },
   "license": "MIT",
   "engines": {
     "node": ">=20.0.0"

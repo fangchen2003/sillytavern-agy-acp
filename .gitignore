@@ -8,3 +8,8 @@ runtime-config.json
 standalone.pid
 .update-staging-*
 .update-backup-*
+.agy-gateway/
+*.sqlite*
+*.db*
+.env
+.env.*
